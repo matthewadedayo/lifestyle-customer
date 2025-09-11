@@ -5,13 +5,19 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 /**
  *
  * @author maanifannu
  */
 
+@Slf4j
+@Component
 public class DataConnection {
 
     @Value("${spring.datasource.url}")
@@ -23,25 +29,20 @@ public class DataConnection {
     @Value("${spring.datasource.password}")
     private String dbPass;
 
-    //Default is 10 incase property file is empty
     @Value("${spring.datasource.hikari.maximum-pool-size:10}")
     private int dbMaxPoolSize;
 
-    //Default is 5 incase property file is empty
     @Value("${spring.datasource.hikari.minimum-idle:5}")
     private int dbMinIdleTime;
 
-    //Default is 10 incase property file is empty
     @Value("${spring.datasource.hikari.idle-timeout:30000}")
     private long dbIdleTimeOut;
 
-    private final HikariDataSource dataSource;
+    private HikariDataSource dataSource;
 
-
-    public DataConnection() {
-        
+    @PostConstruct
+    public void init() {
         HikariConfig config = new HikariConfig();
-        //config.setJdbcUrl(nipDBUrl + "?currentSchema=" + nipDBSchema);
         config.setJdbcUrl(dbUrl);
         config.setUsername(dbUser);
         config.setPassword(dbPass);
@@ -55,21 +56,35 @@ public class DataConnection {
     }
 
     public Connection getDatabaseConnection() {
-        Connection conn = null;
         try {
-            conn = dataSource.getConnection();
+            Connection conn = dataSource.getConnection();
             System.out.println("Connection established: " + conn);
+            return conn;
         } catch (SQLException e) {
-            System.out.println("SQLException in Connection: " + e.getMessage());
+            log.error("SQLException in Connection: " + e.getMessage());
             e.printStackTrace();
+            return null;
         }
-        return conn;
+    }
+
+    public void closeConnection(Connection conn) {
+        if (conn != null) {
+            try {
+                if (!conn.isClosed()) {
+                    conn.close();
+                    System.out.println("Connection closed.");
+                }
+            } catch (SQLException e) {
+                log.error("Error closing connection: " + e.getMessage());
+                e.printStackTrace();
+            }
+        }
     }
 
     public void closeDataSource() {
-        if (dataSource != null) {
+        if (dataSource != null && !dataSource.isClosed()) {
             dataSource.close();
-            System.out.println("DataSource closed.");
+            log.info("DataSource closed.");
         }
     }
 }
