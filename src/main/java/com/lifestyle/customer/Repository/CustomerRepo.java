@@ -1,8 +1,7 @@
 package com.lifestyle.customer.Repository;
 
-import com.lifestyle.customer.Data.CustomerReq;
-import com.lifestyle.customer.Data.CustomerResp;
-import com.lifestyle.customer.Data.UserDetails;
+import com.lifestyle.customer.Data.*;
+import com.lifestyle.customer.Model.Address;
 import com.lifestyle.customer.Model.Customer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +13,7 @@ import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.sql.CallableStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,14 +48,17 @@ public class CustomerRepo {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public CustomerResp createCustomer(String email, String phoneNumber, String password ) {
+    public CustomerResp createCustomer(String email, String phoneNumber, String password,
+                                       String firstName, String lastName) {
         CustomerResp resp = null;
         try {
-            resp = jdbcTemplate.execute("{call dbo.Insert_Customer(?, ?, ?)}",
+            resp = jdbcTemplate.execute("{call dbo.Insert_Customer(?, ?, ?, ?, ?)}",
                     (CallableStatementCallback<CustomerResp>) stmnt -> {
                         stmnt.setString(1, email);
                         stmnt.setString(2, phoneNumber);
                         stmnt.setString(3, password);
+                        stmnt.setString(4, firstName);
+                        stmnt.setString(5, lastName);
 
                         boolean hasResult = stmnt.execute();
                         if (hasResult) {
@@ -65,6 +68,8 @@ public class CustomerRepo {
                                     result.setCustId(rs.getLong("custId"));
                                     result.setEmail(rs.getString("email"));
                                     result.setPhoneNumber(rs.getString("phoneNumber"));
+                                    result.setFirstName(rs.getString("firstName"));
+                                    result.setLastName(rs.getString("lastName"));
                                     result.setActive(rs.getBoolean("isActive"));
                                     result.setEmailValidated(rs.getBoolean("isEmailValidated"));
                                     return result;
@@ -79,7 +84,7 @@ public class CustomerRepo {
         }
 
         return resp;
-        }
+    }
 
     public boolean customerExists(String email) {
         try {
@@ -145,6 +150,8 @@ public class CustomerRepo {
                                     resp.setCustId(rs.getLong("custId"));
                                     resp.setEmail(rs.getString("email"));
                                     resp.setPhoneNumber(rs.getString("phoneNumber"));
+                                    resp.setFirstName(rs.getString("firstName"));
+                                    resp.setLastName(rs.getString("lastName"));
                                     resp.setActive(rs.getBoolean("isActive"));
                                     resp.setEmailValidated(rs.getBoolean("isEmailValidated"));
                                     return resp;
@@ -160,9 +167,9 @@ public class CustomerRepo {
         }
     }
 
-    public UserDetails getCustomerByEmail(String email) {
+    public UserDetails getCustomerAsUser(String email) {
         try {
-            return jdbcTemplate.execute("{call dbo.Get_CustomerByEmail(?)}",
+            return jdbcTemplate.execute("{call dbo.Get_CustomerAsUser(?)}",
                     (CallableStatementCallback<UserDetails>) stmnt -> {
                         stmnt.setString(1, email);
 
@@ -189,7 +196,36 @@ public class CustomerRepo {
         }
     }
 
-    public List<CustomerResp> getCustomers() {
+//    public CustomerResp validateCustomer(String email) {
+//        try {
+//            return jdbcTemplate.execute("{call dbo.Get_CustomerByEmail(?)}",
+//                    (CallableStatementCallback<CustomerResp>) stmnt -> {
+//                        stmnt.setString(1, email);
+//
+//                        boolean hasResult = stmnt.execute();
+//                        if (hasResult) {
+//                            try (ResultSet rs = stmnt.getResultSet()) {
+//                                if (rs.next()) {
+//                                    CustomerResp resp = new CustomerResp();
+//                                    resp.setUsername(rs.getString("email"));
+//                                    resp.setPasswordHash(rs.getString("password"));
+//                                    resp.setFirstName(rs.getString("firstName"));
+//                                    resp.setLastName(rs.getString("lastName"));
+//                                    resp.setIsActive(rs.getBoolean("isActive"));
+//                                    return resp;
+//                                }
+//                            }
+//                        }
+//                        return null;
+//                    }
+//            );
+//        } catch (Exception e) {
+//            log.error("Error Retrieving UserDetails with email {}: {}", email, e.getMessage(), e);
+//            return null;
+//        }
+//    }
+
+    public List<CustomerResp> getAllCustomer() {
         return jdbcTemplate.query(
                 "{call dbo.Get_Customers()}",
                 (rs, rowNum) -> {
@@ -197,12 +233,169 @@ public class CustomerRepo {
                     customer.setCustId(rs.getLong("custId"));
                     customer.setEmail(rs.getString("email"));
                     customer.setPhoneNumber(rs.getString("phoneNumber"));
+                    customer.setFirstName(rs.getString("firstName"));
+                    customer.setLastName(rs.getString("lastName"));
                     customer.setActive(rs.getBoolean("isActive"));
                     customer.setEmailValidated(rs.getBoolean("isEmailValidated"));
 
                     return customer;
                 }
         );
+    }
+
+
+    public CustomerResp getCustomerByEmail(String email) {
+        try {
+            return jdbcTemplate.execute(
+                    "{call dbo.Get_Customer_By_Email(?)}",
+                    (CallableStatement cs) -> {
+                        cs.setString(1, email);
+                        boolean hasResult = cs.execute();
+                        CustomerResp customer = null;
+
+                        if (hasResult) {
+                            try (ResultSet rs = cs.getResultSet()) {
+                                while (rs.next()) {
+                                    if (customer == null) {
+                                        customer = new CustomerResp();
+                                        customer.setCustId(rs.getLong("custId"));
+                                        customer.setEmail(rs.getString("email"));
+                                        customer.setPhoneNumber(rs.getString("phoneNumber"));
+                                        customer.setFirstName(rs.getString("firstName"));
+                                        customer.setLastName(rs.getString("lastName"));
+                                        customer.setActive(rs.getBoolean("isActive"));
+                                        customer.setEmailValidated(rs.getBoolean("isEmailValidated"));
+                                        customer.setAddress(new ArrayList<>());
+                                    }
+
+                                    Address address = new Address();
+                                    address.setAddressId(rs.getLong("addressId"));
+                                    address.setStreet(rs.getString("street"));
+                                    address.setCity(rs.getString("city"));
+                                    address.setState(rs.getString("state"));
+                                    address.setZipCode(rs.getString("zipCode"));
+                                    address.setCountry(rs.getString("country"));
+
+                                    String typeStr = rs.getString("addressType");
+                                    if (typeStr != null) {
+                                        try {
+                                            address.setAddressType(AddressType.valueOf(typeStr.toUpperCase()));
+                                        } catch (IllegalArgumentException ex) {
+                                            address.setAddressType(null);
+                                        }
+                                    }
+
+                                    address.setLatitude(rs.getBigDecimal("latitude"));
+                                    address.setLongitude(rs.getBigDecimal("longitude"));
+
+                                    customer.getAddress().add(address);
+                                }
+                            }
+                        }
+                        return customer;
+                    }
+            );
+        } catch (Exception ex) {
+            log.error("Error fetching customer by email {}: {}", email, ex.getMessage(), ex);
+            return null;
+        }
+    }
+
+    public CustomerResp getCustomerById(Long custId) {
+        try {
+            return jdbcTemplate.execute(
+                    "{call dbo.Get_Customer_By_Id(?)}",
+                    (CallableStatement cs) -> {
+                        cs.setLong(1, custId);
+                        boolean hasResult = cs.execute();
+                        CustomerResp customer = null;
+
+                        if (hasResult) {
+                            try (ResultSet rs = cs.getResultSet()) {
+                                while (rs.next()) {
+                                    if (customer == null) {
+                                        customer = new CustomerResp();
+                                        customer.setCustId(rs.getLong("custId"));
+                                        customer.setEmail(rs.getString("email"));
+                                        customer.setPhoneNumber(rs.getString("phoneNumber"));
+                                        customer.setFirstName(rs.getString("firstName"));
+                                        customer.setLastName(rs.getString("lastName"));
+                                        customer.setActive(rs.getBoolean("isActive"));
+                                        customer.setEmailValidated(rs.getBoolean("isEmailValidated"));
+                                        customer.setAddress(new ArrayList<>());
+                                    }
+                                    Address address = new Address();
+                                    address.setAddressId(rs.getLong("addressId"));
+                                    address.setStreet(rs.getString("street"));
+                                    address.setCity(rs.getString("city"));
+                                    address.setState(rs.getString("state"));
+                                    address.setZipCode(rs.getString("zipCode"));
+                                    address.setCountry(rs.getString("country"));
+
+                                    String typeStr = rs.getString("addressType");
+                                    if (typeStr != null) {
+                                        try {
+                                            address.setAddressType(AddressType.valueOf(typeStr.toUpperCase()));
+                                        } catch (IllegalArgumentException ex) {
+                                            address.setAddressType(null);
+                                        }
+                                    }
+
+                                    address.setLatitude(rs.getBigDecimal("latitude"));
+                                    address.setLongitude(rs.getBigDecimal("longitude"));
+
+                                    customer.getAddress().add(address);
+                                }
+                            }
+                        }
+                        return customer;
+                    }
+            );
+        } catch (Exception ex) {
+            log.error("Error fetching customer by id {}: {}", custId, ex.getMessage(), ex);
+            return null;
+        }
+    }
+
+
+    public CustomerUpdateResp updateCustomerById(CustomerUpdateReq req) {
+        CustomerUpdateResp resp = new CustomerUpdateResp();
+        try {
+            return jdbcTemplate.execute(
+                    "{call dbo.Update_Customer(?, ?, ?, ?, ?)}",
+                    (CallableStatement stmnt) -> {
+                        stmnt.setLong(1, req.getCustId());
+                        stmnt.setString(2, req.getFirstName());
+                        stmnt.setString(3, req.getLastName());
+                        stmnt.setString(4, req.getEmail());
+                        stmnt.setString(5, req.getPhoneNumber());
+
+                        boolean hasResult = stmnt.execute();
+                        if (hasResult) {
+                            try (ResultSet rs = stmnt.getResultSet()) {
+                                if (rs.next()) {
+                                    resp.setCustId(rs.getLong("custId"));
+                                    resp.setFirstName(rs.getString("firstName"));
+                                    resp.setLastName(rs.getString("lastName"));
+                                    resp.setEmail(rs.getString("email"));
+                                    resp.setPhoneNumber(rs.getString("phoneNumber"));
+                                    resp.setActive(rs.getBoolean("isActive"));
+                                    resp.setEmailValidated(rs.getBoolean("isEmailValidated")
+                                    );
+
+                                    return resp;
+                                }
+                            }
+                        }
+                        return resp;
+                    }
+            );
+        } catch (Exception e) {
+            e.printStackTrace();
+            log.error("Error Updating Customer: {}", e.getMessage(), e);
+
+        }
+        return resp;
     }
 
 }

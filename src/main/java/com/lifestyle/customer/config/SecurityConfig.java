@@ -11,6 +11,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
 @EnableWebSecurity
@@ -24,12 +26,21 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auths -> auths
-                        .requestMatchers("/v3/api-docs/**" , "/configuration/ui" , "/swagger-resources/**" ,
-                 "/configuration/security" , "/swagger-ui/**" , "/swagger-ui.html" , "/webjars/**","/api/v1/customer/register",
-                                "/api/v1/customer/validate/**").permitAll()
+                        .requestMatchers(
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/swagger-resources/**",
+                                "/webjars/**",
+                                "/api/v1/customer/auth/**",
+                                "/api/v1/customer/register",
+                                "/api/v1/customer/validate/reg",
+                                "/api/v1/customer/reset-pass",
+                                "/api/v1/customer/reset-pass/final",
+                                "/api/v1/customer/address/create"
+                        ).permitAll()
                         .anyRequest().authenticated()
-                )
-                .sessionManagement(session ->
+                ).sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 );
 
@@ -38,4 +49,7 @@ public class SecurityConfig {
 
         return http.build();
     }
+
+
+
 }

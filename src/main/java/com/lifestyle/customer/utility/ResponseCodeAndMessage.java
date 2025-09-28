@@ -14,7 +14,8 @@ public enum ResponseCodeAndMessage {
     CLIENT_NOT_ALLOWED(HttpStatus.CONFLICT.value(), HttpStatus.CONFLICT.name()),
     ALREADY_DISABLED(HttpStatus.FORBIDDEN.value(), HttpStatus.FORBIDDEN.name()),
     NOT_CREATED(HttpStatus.NOT_IMPLEMENTED.value(), HttpStatus.NOT_IMPLEMENTED.name()),
-    CHANGE_USER_PASSWORD(HttpStatus.IM_USED.value(), HttpStatus.RESET_CONTENT.name());
+    CHANGE_USER_PASSWORD(HttpStatus.IM_USED.value(), HttpStatus.RESET_CONTENT.name()),
+    OTP_ERROR(HttpStatus.NO_CONTENT.value(), HttpStatus.NO_CONTENT.name());
 
 
     public final int responseCode;

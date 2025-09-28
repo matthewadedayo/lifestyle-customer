@@ -13,13 +13,11 @@ import lombok.*;
 @NoArgsConstructor
 @AllArgsConstructor
  public class CustomerReq {
-//    @NotBlank(message = "First name cannot be blank")
-//    @JsonAlias({ "first_name" })
-//    private String firstName;
-//
-//    @NotBlank(message = "Last name cannot be blank")
-//    @JsonAlias({ "last_name" })
-//    private String lastName;
+    @NotBlank(message = "First name cannot be blank")
+    private String firstName;
+
+    @NotBlank(message = "Last name cannot be blank")
+    private String lastName;
 
     @Email
     @NotBlank(message = "Email cannot be blank")
@@ -31,7 +29,7 @@ import lombok.*;
 
     @NotBlank(message = "Password cannot be blank")
     @Size(min = 6)
-    @Pattern(regexp = "^(?=.[a-z])(?=.[A-Z])(?=.\\d)(?=.[^\\w\\s])\\S+$",
+    @Pattern(regexp = "^(?=.[a-z])(?=.[A-Z])(?=.\\d)",
             message = "Must include uppercase, lowercase, digit and symbol; no spaces"
     )
     private String password;

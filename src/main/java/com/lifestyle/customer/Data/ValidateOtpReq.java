@@ -1,7 +1,8 @@
 package com.lifestyle.customer.Data;
 
-import com.lifestyle.customer.Data.DeliveryChannel;
-import com.lifestyle.customer.Data.Purpose;
+import lombok.*;
+
+
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.validation.constraints.NotBlank;
@@ -13,7 +14,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Builder
-public class ValidateOtpRequest {
+public class ValidateOtpReq {
     @NotBlank(message = "Recipient should not be empty")
     private String recipient;
     @Enumerated(value = EnumType.STRING)

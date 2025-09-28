@@ -1,11 +1,14 @@
 package com.lifestyle.customer.controller;
 
-import com.lifestyle.customer.Data.CustomerReq;
-import com.lifestyle.customer.Data.CustomerResp;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lifestyle.customer.Data.*;
+import com.lifestyle.customer.Service.AddressService;
 import com.lifestyle.customer.Service.CustomerService;
 import com.lifestyle.customer.utility.GeneralService;
 import com.lifestyle.customer.utility.Response;
 import com.lifestyle.customer.utility.ResponseCodeAndMessage;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,7 +16,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Objects;
+
 @Slf4j
+@CrossOrigin
 @RestController
 @RequestMapping("/api/v1/customer")
 public class Api {
@@ -22,32 +28,75 @@ public class Api {
     private CustomerService customerService;
 
     @Autowired
+    private AddressService addressService;
+
+    @Autowired
     private GeneralService generalService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
 
 
     @PostMapping("/register")
-    public ResponseEntity<Response> createCust(@RequestBody CustomerReq custReq) {
-         log.info("Customer Creation Request" + custReq.toString());
-        try {
-            Response response = customerService.createCustomer(custReq);
-            return ResponseEntity.ok(response);
-        } catch (Exception ex) {
-            Response errorResp = generalService.prepareFailedResponse(
-                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    ex.getMessage()
-            );
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+    public ResponseEntity<Response> createCust(@RequestBody CustomerReq custReq) throws JsonProcessingException {
+        log.info("Customer Creation Request {}, {}", custReq.getEmail(), custReq.getLastName());
+
+        Response response = customerService.createCustomer(custReq);
+        log.info("Customer API Response => {}", objectMapper.writeValueAsString(response));
+        if (Objects.equals(response.getResponseCode(), ResponseCodeAndMessage.ALREADY_EXIST.responseCode)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+        } else if (Objects.equals(response.getResponseCode(), ResponseCodeAndMessage.ERROR_PROCESSING.responseCode)) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+        } else if (Objects.equals(response.getResponseCode(), ResponseCodeAndMessage.NOT_CREATED.responseCode)) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
         }
+
+        return ResponseEntity.ok(response);
     }
+
 
     @PostMapping("/reset-pass")
-    public ResponseEntity<Response> updatePassword(
-            @RequestParam String email,
-            @RequestParam String newPassword) {
-        log.info("Update password request for email={}", email);
+    public ResponseEntity<Response> updatePass(ResetPassReq request) {
+        log.info("Request for sending Otp to Customer email={}", request.getEmail());
+        Response response;
         try {
-            Response response = customerService.resetPass(email, newPassword);
+            response = customerService.resetPass(request.getEmail());
+        } catch (Exception ex) {
+            log.error("Error Sending otp to Customer {}: to update password{}", request.getEmail(), ex.getMessage(), ex);
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while Sending otp to Customer for password Update"
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/reset-pass/final")
+    public ResponseEntity<Response> updatePassword(ResetPassReqFinal request) {
+        log.info("Update password request for email= {},", request.getEmail());
+        try {
+            Response response = customerService.resetPassword(request.getEmail(), request.getOtp(), request.getNewPassword());
             return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            log.error("Error updating customer password for {}: {}", request.getEmail(), ex.getMessage(), ex);
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while updating password"
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+    @Hidden
+    @GetMapping("/auth/{email}")
+    public ResponseEntity<Response> getCustomerDetail(@PathVariable String email) {
+        log.info("Returning Customer Object Using email={}", email);
+        try {
+            Response response = customerService.getCustomer(email);
+            return ResponseEntity.ok(response);
+
         } catch (Exception ex) {
             log.error("Error updating customer password for {}: {}", email, ex.getMessage(), ex);
             Response errorResp = generalService.prepareFailedResponse(
@@ -58,28 +107,32 @@ public class Api {
         }
     }
 
-    @GetMapping("/validate/{email}")
-    public ResponseEntity<Response> validateVendor(@PathVariable String email) {
-        log.info("Validating Customer Using email={}", email);
+    @PostMapping("/validate/reg")
+    public ResponseEntity<Response> validateCustomer(@RequestBody ValidateOtpReq req) {
+        log.info("Validating Customer Using OTP={}, email={}", req.getOtp(), req.getRecipient());
         try {
-            Response response = customerService.getCustomerByMail(email);
+            Response response = customerService.validateCustomer(req.getRecipient(), req.getOtp());
             return ResponseEntity.ok(response);
 
         } catch (Exception ex) {
-            log.error("Error updating customer password for {}: {}", email, ex.getMessage(), ex);
+            log.error("Error Validating Customer Using OTP= {}: {}", req.getOtp(), ex.getMessage(), ex);
             Response errorResp = generalService.prepareFailedResponse(
                     ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    "Unexpected error while updating password"
+                    "Unexpected error while Validating Customer"
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
         }
     }
+
+
+
 
     @GetMapping("/list")
     @Operation(summary = "List Customers", description = "Customer Listings")
     public ResponseEntity<Response> getCustomers() {
         try {
-            Response response = customerService.getCustomers();
+            Response response = customerService.getAllCustomers();
+            log.info("Customer API Response" + response.toString());
             return ResponseEntity.ok(response);
         } catch (Exception ex) {
             Response errorResp = generalService.prepareFailedResponse(
@@ -89,4 +142,96 @@ public class Api {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
         }
     }
+
+    @PutMapping("/update")
+    @Operation(summary = "Address", description = "Update Customer Address by Id")
+    public ResponseEntity<Response> updateCustomer(@RequestBody CustomerUpdateReq req) {
+        try {
+            Response response = customerService.updateCustomerById(req);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    ex.getMessage()
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+    @PostMapping("address/create")
+    @Operation(summary = "Create Customer Address", description = "Adds Address to Customer")
+    public ResponseEntity<Response> createAddress(@RequestBody AddressReq addressReq) {
+        try {
+            Response response = addressService.createAddress(addressReq);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            Response errorResp = generalService.prepareFailedResponse(ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    ex.getMessage()
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+    @GetMapping("/email/{email}")
+    @Operation(summary = "Customer Address", description = "Customer and Address by email")
+    public ResponseEntity<Response> getCustomerAddress(@PathVariable String email) {
+        try {
+            Response response = customerService.getCustomerByEmail(email);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    ex.getMessage()
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+    @GetMapping("/{custId}")
+    @Operation(summary = "Customer Address", description = "Customer and Address by Id")
+    public ResponseEntity<Response> getCustomerAddress(@PathVariable Long custId) {
+        try {
+            Response response = customerService.getCustomerById(custId);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    ex.getMessage()
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+    @PutMapping("/address/update")
+    @Operation(summary = "Address", description = "Update Customer Address by Id")
+    public ResponseEntity<Response> updateCustomerAddress(@RequestBody AddressUpdateReq req) {
+        try {
+            Response response = addressService.updateCustomerAddressById(req);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    ex.getMessage()
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+
+    @DeleteMapping("/address/delete/{addressId}")
+    @Operation(summary = "Delete Address", description = "Delete Customer Address by Id")
+    public ResponseEntity<Response> deleteCustomerAddress(@PathVariable("addressId") Long addressId) {
+        try {
+            Response response = addressService.deleteCustomerAddressById(addressId);
+            return ResponseEntity.ok(response);
+        } catch (Exception ex) {
+            Response errorResp = generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    ex.getMessage()
+            );
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+        }
+    }
+
+
 }

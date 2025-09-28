@@ -39,6 +39,8 @@ public class CustomerService {
     public Response createCustomer(CustomerReq request) {
         try {
             boolean customerExist = customerRepo.customerExists(request.getEmail());
+            log.info("customerExist:::{}", customerExist);
+
             if (customerExist) {
                 throw new GeneralException(
                         ResponseCodeAndMessage.ALREADY_EXIST.responseCode,
@@ -46,39 +48,116 @@ public class CustomerService {
                                 + request.getPhoneNumber() + " already registered"
                 );
             }
+
             String password = bCryptPasswordEncoder.encode(request.getPassword());
-            // Create customer
-            CustomerResp resp = customerRepo.createCustomer(request.getEmail(), request.getPhoneNumber(), password);
-                if (resp != null) {
-                    // Update status
-                    resp = customerRepo.updateCustomerStatus(resp.getEmail());
-                    // Send OTP
+            CustomerResp resp = customerRepo.createCustomer(request.getEmail(), request.getPhoneNumber(),
+                             password, request.getFirstName(), request.getLastName() );
+            if (resp != null) {
+                // Send OTP
                 GenerateOtpReq generateOtpRequest = GenerateOtpReq.builder()
                         .recipient(request.getEmail())
                         .channel(DeliveryChannel.EMAIL)
                         .purpose(Purpose.CUSTOMER_ONBOARDING)
                         .build();
-
                 bankCalls.generateOtp(generateOtpRequest);
+
                 return generalService.prepareSuccessResponse(resp);
             }
             return generalService.prepareFailedResponse(ResponseCodeAndMessage.NOT_CREATED.responseCode,
-                    ResponseCodeAndMessage.NOT_CREATED.responseMessage
+                    ResponseCodeAndMessage.NOT_CREATED.responseMessage );
+        } catch (GeneralException ge) {
+            log.info("Business validation failed: {}", ge.getMessage());
+
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ALREADY_EXIST.responseCode,
+                    ge.getMessage()
             );
         } catch (Exception ex) {
             log.error("Unexpected error while Creating Customer: {}", ex.getMessage(), ex);
-            return generalService.prepareFailedResponse(ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
                     "Unexpected error while creating customer"
             );
         }
     }
 
-    @Transactional
-    public Response resetPass(String email, String newPassword) {
-        try {
-            String encodedPassword = bCryptPasswordEncoder.encode(newPassword);
 
-            CustomerResp resp = customerRepo.updatePassword(email, encodedPassword);
+    @Transactional
+    public Response resetPass(String email) {
+        Response resp = null;
+        try {
+            GenerateOtpReq generateOtpRequest = GenerateOtpReq.builder()
+                    .recipient(email)
+                    .channel(DeliveryChannel.EMAIL)
+                    .purpose(Purpose.CUSTOMER_ONBOARDING)
+                    .build();
+            resp = bankCalls.generateOtp(generateOtpRequest);
+            if (resp == null) {
+                // Bank call failed or returned bad request
+                return generalService.prepareFailedResponse(ResponseCodeAndMessage.OTP_ERROR.responseCode,
+                        "Invalid OTP"
+                );
+            }
+            if (resp.getResponseCode() == 200  && resp.getData() != null) {
+                return generalService.prepareFailedResponse(200,"otp generated successfully");
+            } else {
+                return generalService.prepareFailedResponse( ResponseCodeAndMessage.NOT_CREATED.responseCode,
+                        "Customer with email " + email + " Otp Not Sent"
+                );
+            }
+        } catch (Exception ex) {
+            log.error("Unexpected error Sending Otp to {}: {}", email, ex.getMessage(), ex);
+            return generalService.prepareFailedResponse( ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error Sending Otp to Customer for Updating Password"
+            );
+        }
+    }
+
+    public Response resetPassword(String email, String otp, String newPassword) {
+        try {
+            // Validate OTP First
+            ValidateOtpReq validateOtpReq = ValidateOtpReq.builder()
+                    .recipient(email)
+                    .otp(otp)
+                    .channel(DeliveryChannel.EMAIL)
+                    .purpose(Purpose.CUSTOMER_ONBOARDING)
+                    .build();
+
+            ValidateOtpResp otpResp = bankCalls.validateOtp(validateOtpReq);
+            if (otpResp == null) {
+                // Bank call failed or returned bad request
+                return generalService.prepareFailedResponse(ResponseCodeAndMessage.OTP_ERROR.responseCode,
+                        "Invalid OTP"
+                );
+            }
+            if (otpResp.getResponseCode() == 200 && "OTP validated successful".equalsIgnoreCase(otpResp.getData())) {
+
+                String encodedPassword = bCryptPasswordEncoder.encode(newPassword);
+                CustomerResp resp = customerRepo.updatePassword(email, encodedPassword);
+                if (resp != null) {
+                    return generalService.prepareSuccessResponse("Password Changed Successfully");
+                } else {
+                    return generalService.prepareFailedResponse(ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
+                            "Customer with email " + email + " not found"
+                    );
+                }
+            }
+            return generalService.prepareFailedResponse(ResponseCodeAndMessage.AUTHENTICATION_ERROR.responseCode,
+                    "Invalid or expired OTP");
+        } catch (Exception ex) {
+            log.error("Unexpected error while updating customer password for {}: {}", email, ex.getMessage(), ex);
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while updating password"
+            );
+        }
+    }
+
+
+    @Transactional
+    public Response getCustomer(String email) {
+        try {
+            UserDetails resp = customerRepo.getCustomerAsUser(email);
             if (resp != null) {
                 return generalService.prepareSuccessResponse(resp);
             } else {
@@ -95,30 +174,57 @@ public class CustomerService {
     }
 
     @Transactional
-    public Response getCustomerByMail(String email) {
+    public Response validateCustomer(String email, String otp) {
         try {
-            UserDetails resp = customerRepo.getCustomerByEmail(email);
-            if (resp != null) {
-                return generalService.prepareSuccessResponse(resp);
-            } else {
-                return generalService.prepareFailedResponse( ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
+            boolean customerExist = customerRepo.customerExists(email);
+            log.info("customer Exist:::{}", customerExist);
+
+            if (!customerExist) {
+                return generalService.prepareFailedResponse(
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
                         "Customer with email " + email + " not found"
                 );
             }
+
+            // Build OTP request
+            ValidateOtpReq validateOtpReq = ValidateOtpReq.builder()
+                    .recipient(email)
+                    .otp(otp)
+                    .channel(DeliveryChannel.EMAIL)
+                    .purpose(Purpose.CUSTOMER_ONBOARDING)
+                    .build();
+
+            ValidateOtpResp otpResp = bankCalls.validateOtp(validateOtpReq);
+            if (otpResp == null) {
+                // Bank call failed or returned bad request
+                return generalService.prepareFailedResponse(ResponseCodeAndMessage.OTP_ERROR.responseCode,
+                        "Invalid OTP"
+                );
+            }
+            if (otpResp.getResponseCode() == 200 && "OTP validated successful".equalsIgnoreCase(otpResp.getData())) {
+                CustomerResp resp = customerRepo.updateCustomerStatus(email);
+                if (resp != null && resp.isActive()) {
+                    return generalService.prepareSuccessResponse(true);
+                }
+            }
+            return generalService.prepareSuccessResponse(false);
         } catch (Exception ex) {
-            log.error("Unexpected error while updating customer password for {}: {}", email, ex.getMessage(), ex);
-            return generalService.prepareFailedResponse( ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    "Unexpected error while updating password"
+            log.error("Unexpected error while validating OTP for {}: {}", email, ex.getMessage(), ex);
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while validating OTP"
             );
         }
     }
 
-    public Response getCustomers() {
-        try {
-            List<CustomerResp> products = customerRepo.getCustomers();
 
-            if (products != null && !products.isEmpty()) {
-                return generalService.prepareSuccessResponse(products);
+
+    public Response getAllCustomers() {
+        try {
+            List<CustomerResp> customers = customerRepo.getAllCustomer();
+
+            if (customers != null && !customers.isEmpty()) {
+                return generalService.prepareSuccessResponse(customers);
             } else {
                 return generalService.prepareFailedResponse(
                         ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
@@ -130,6 +236,67 @@ public class CustomerService {
             return generalService.prepareFailedResponse(
                     ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
                     "Unexpected error while fetching products"
+            );
+        }
+    }
+
+    public Response getCustomerByEmail(String email) {
+        try {
+            CustomerResp customer = customerRepo.getCustomerByEmail(email);
+
+            if (customer != null) {
+                return generalService.prepareSuccessResponse(customer);
+            } else {
+                return generalService.prepareFailedResponse(
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseMessage
+                );
+            }
+        } catch (Exception ex) {
+            log.error("Unexpected error while fetching Customer by Email: {}", ex.getMessage(), ex);
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while fetching Customer by Email"
+            );
+        }
+    }
+
+    public Response getCustomerById(Long custId) {
+        try {
+            CustomerResp customer = customerRepo.getCustomerById(custId);
+
+            if (customer != null) {
+                return generalService.prepareSuccessResponse(customer);
+            } else {
+                return generalService.prepareFailedResponse(
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseMessage
+                );
+            }
+        } catch (Exception ex) {
+            log.error("Unexpected error while fetching Customer by Id: {}", ex.getMessage(), ex);
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while fetching Customer by Id"
+            );
+        }
+    }
+
+    public Response updateCustomerById(CustomerUpdateReq req) {
+        try {
+            CustomerUpdateResp resp = customerRepo.updateCustomerById(req);
+
+            if (resp != null) {
+                return generalService.prepareSuccessResponse(resp);
+            } else {
+                return generalService.prepareFailedResponse(ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseMessage
+                );
+            }
+        } catch (Exception ex) {
+            log.error("Unexpected error while fetching Customer For Update: {}", ex.getMessage(), ex);
+            return generalService.prepareFailedResponse(ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while fetching Customer For Update"
             );
         }
     }

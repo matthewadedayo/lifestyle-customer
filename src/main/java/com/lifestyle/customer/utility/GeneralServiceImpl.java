@@ -86,7 +86,7 @@ public class GeneralServiceImpl implements GeneralService {
         response.setResponseMessage(ResponseCodeAndMessage.SUCCESSFUL.responseMessage);
         response.setData(data);
 
-        log.info("Successful ResponseCode => {}", data);
+        //log.info("Successful ResponseCode => {}", data);
 
         return response;
     }

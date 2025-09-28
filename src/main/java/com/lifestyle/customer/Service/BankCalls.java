@@ -1,12 +1,16 @@
 package com.lifestyle.customer.Service;
 
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lifestyle.customer.Data.AccountEnquiryRequest;
 import com.lifestyle.customer.Data.GenerateOtpReq;
-import com.lifestyle.customer.Data.ValidateOtpRequest;
+import com.lifestyle.customer.Data.ValidateOtpReq;
+import com.lifestyle.customer.Data.ValidateOtpResp;
 import com.lifestyle.customer.utility.Response;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
@@ -18,6 +22,9 @@ import org.springframework.web.client.RestTemplate;
 public class BankCalls {
     private final RestTemplate restTemplate;
 
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @Value("${lifestyle-generate-otp-url}")
     private String serviceGenerateOtpUrl;
 
@@ -27,8 +34,10 @@ public class BankCalls {
     @Value("${lifestyle-account-enquiry-url}")
     private String bankAccountEnquiryUrl;
 
-    public Response generateOtp(GenerateOtpReq otpRequest) {
-        return postRequest(serviceGenerateOtpUrl, otpRequest, Response.class, "lifestyle otp service");
+    public Response generateOtp(GenerateOtpReq otpRequest) throws JsonProcessingException {
+        Response response = postRequest(serviceGenerateOtpUrl, otpRequest, Response.class, "lifestyle otp service");
+        log.info("otp:::" + objectMapper.writeValueAsString(response));
+        return response;
     }
 
     public Response accountEnquiry(AccountEnquiryRequest enquiryRequest){ //step 2A: Account enquiry
@@ -47,8 +56,8 @@ public class BankCalls {
 
     }
 
-    public Response validateOtp(ValidateOtpRequest request){
-        return postRequest(serviceValidateOtpUrl, request, Response.class, "lifestyle otp service");
+    public ValidateOtpResp validateOtp(ValidateOtpReq request){
+        return postRequest(serviceValidateOtpUrl, request, ValidateOtpResp.class, "lifestyle otp service");
     }
 
     private HttpHeaders buildDefaultHeaders() {
