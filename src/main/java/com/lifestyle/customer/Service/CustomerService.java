@@ -39,16 +39,23 @@ public class CustomerService {
     public Response createCustomer(CustomerReq request) {
         try {
             boolean customerExist = customerRepo.customerExists(request.getEmail());
-            log.info("customerExist:::{}", customerExist);
+            log.info("Customer Email Exist:::{}", customerExist);
 
             if (customerExist) {
                 throw new GeneralException(
                         ResponseCodeAndMessage.ALREADY_EXIST.responseCode,
-                        "Customer with " + request.getEmail() + " already registered or phone number "
-                                + request.getPhoneNumber() + " already registered"
+                        "Customer with Email " + request.getEmail() + " already registered"
                 );
             }
 
+            boolean phoneExist = customerRepo.phoneExists(request.getPhoneNumber());
+            log.info("Customer phoneNumber Exist:::{}", phoneExist);
+            if (phoneExist) {
+                throw new GeneralException(
+                        ResponseCodeAndMessage.ALREADY_EXIST.responseCode,
+                        "Customer with Phone Number " + request.getPhoneNumber() + " already registered"
+                );
+            }
             String password = bCryptPasswordEncoder.encode(request.getPassword());
             CustomerResp resp = customerRepo.createCustomer(request.getEmail(), request.getPhoneNumber(),
                              password, request.getFirstName(), request.getLastName() );
@@ -158,20 +165,30 @@ public class CustomerService {
     public Response getCustomer(String email) {
         try {
             UserDetails resp = customerRepo.getCustomerAsUser(email);
-            if (resp != null) {
-                return generalService.prepareSuccessResponse(resp);
-            } else {
-                return generalService.prepareFailedResponse( ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
+            if (resp == null) {
+                throw new GeneralException(
+                        ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
                         "Customer with email " + email + " not found"
                 );
             }
+            if (!resp.getIsActive()) {
+                throw new GeneralException(
+                        ResponseCodeAndMessage.USER_NOT_ACTIVE.responseCode,
+                        "User not active and email not verified"
+                );
+
+            }
+            return generalService.prepareSuccessResponse(resp);
+
         } catch (Exception ex) {
-            log.error("Unexpected error while updating customer password for {}: {}", email, ex.getMessage(), ex);
-            return generalService.prepareFailedResponse( ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    "Unexpected error while updating password"
+            log.error("Unexpected error while retrieving customer {}: {}", email, ex.getMessage(), ex);
+            return generalService.prepareFailedResponse(
+                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
+                    "Unexpected error while retrieving customer"
             );
         }
     }
+
 
     @Transactional
     public Response validateCustomer(String email, String otp) {

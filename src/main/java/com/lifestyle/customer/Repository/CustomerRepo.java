@@ -2,23 +2,17 @@ package com.lifestyle.customer.Repository;
 
 import com.lifestyle.customer.Data.*;
 import com.lifestyle.customer.Model.Address;
-import com.lifestyle.customer.Model.Customer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.query.Procedure;
-import org.springframework.data.repository.query.Param;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.stereotype.Repository;
 import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import java.math.BigDecimal;
 import java.sql.CallableStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @Repository
@@ -109,6 +103,29 @@ public class CustomerRepo {
         }
     }
 
+    public boolean phoneExists(String phoneNumer) {
+        try {
+            return Boolean.TRUE.equals(jdbcTemplate.execute("{call dbo.Check_PhoneExists(?)}",
+                    (CallableStatementCallback<Boolean>) stmnt -> {
+                        stmnt.setString(1, phoneNumer);
+
+                        boolean hasResult = stmnt.execute();
+                        if (hasResult) {
+                            try (ResultSet rs = stmnt.getResultSet()) {
+                                if (rs.next()) {
+                                    return rs.getBoolean("PhoneExists");
+                                }
+                            }
+                        }
+                        return false;
+                    }
+            ));
+        } catch (Exception e) {
+            log.error("Error checking if email exists: {}", e.getMessage(), e);
+            return false;
+        }
+    }
+
     public CustomerResp updatePassword(String email, String newPassword) {
         try {
             return jdbcTemplate.execute("{call dbo.Update_CustomerPassword(?, ?)}",
@@ -167,6 +184,7 @@ public class CustomerRepo {
         }
     }
 
+    ///  I caught only Database connectivity Issue
     public UserDetails getCustomerAsUser(String email) {
         try {
             return jdbcTemplate.execute("{call dbo.Get_CustomerAsUser(?)}",
@@ -183,18 +201,24 @@ public class CustomerRepo {
                                     resp.setFirstName(rs.getString("firstName"));
                                     resp.setLastName(rs.getString("lastName"));
                                     resp.setIsActive(rs.getBoolean("isActive"));
+                                    //resp.setIsEmailValidated(rs.getBoolean("isEmailValidated"));
+                                    //log.info("Customer Details" + resp.toString());
                                     return resp;
+
                                 }
                             }
                         }
                         return null;
                     }
             );
-        } catch (Exception e) {
-            log.error("Error Retrieving UserDetails with email {}: {}", email, e.getMessage(), e);
-            return null;
+        }
+        catch (CannotGetJdbcConnectionException connEx) {
+            log.error("Database connection error while retrieving user {}: {}", email, connEx.getMessage(), connEx);
+            throw connEx;
         }
     }
+
+
 
 //    public CustomerResp validateCustomer(String email) {
 //        try {

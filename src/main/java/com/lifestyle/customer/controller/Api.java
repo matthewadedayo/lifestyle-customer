@@ -95,13 +95,25 @@ public class Api {
         log.info("Returning Customer Object Using email={}", email);
         try {
             Response response = customerService.getCustomer(email);
-            return ResponseEntity.ok(response);
+            HttpStatus status;
+
+            if (ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode == response.getResponseCode()) {
+                status = HttpStatus.NOT_FOUND;
+            } else if (ResponseCodeAndMessage.USER_NOT_ACTIVE.responseCode == response.getResponseCode()) {
+                status = HttpStatus.FORBIDDEN;
+            } else if (ResponseCodeAndMessage.ERROR_PROCESSING.responseCode == response.getResponseCode()) {
+                status = HttpStatus.INTERNAL_SERVER_ERROR;
+            } else {
+                status = HttpStatus.OK;
+            }
+
+            return ResponseEntity.status(status).body(response);
 
         } catch (Exception ex) {
-            log.error("Error updating customer password for {}: {}", email, ex.getMessage(), ex);
+            log.error("Error retrieving customer details for {}: {}", email, ex.getMessage(), ex);
             Response errorResp = generalService.prepareFailedResponse(
                     ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    "Unexpected error while updating password"
+                    "Unexpected error while retrieving customer details"
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
         }
