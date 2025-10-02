@@ -111,11 +111,7 @@ public class Api {
 
         } catch (Exception ex) {
             log.error("Error retrieving customer details for {}: {}", email, ex.getMessage(), ex);
-            Response errorResp = generalService.prepareFailedResponse(
-                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    "Unexpected error while retrieving customer details"
-            );
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
+            throw ex;
         }
     }
 

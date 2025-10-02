@@ -165,6 +165,7 @@ public class CustomerService {
     public Response getCustomer(String email) {
         try {
             UserDetails resp = customerRepo.getCustomerAsUser(email);
+
             if (resp == null) {
                 throw new GeneralException(
                         ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode,
@@ -181,11 +182,8 @@ public class CustomerService {
             return generalService.prepareSuccessResponse(resp);
 
         } catch (Exception ex) {
-            log.error("Unexpected error while retrieving customer {}: {}", email, ex.getMessage(), ex);
-            return generalService.prepareFailedResponse(
-                    ResponseCodeAndMessage.ERROR_PROCESSING.responseCode,
-                    "Unexpected error while retrieving customer"
-            );
+            log.error("Error retrieving customer details @ Service layer: {}", ex.getMessage());
+            throw ex;
         }
     }
 
