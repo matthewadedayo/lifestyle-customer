@@ -3,10 +3,7 @@ package com.lifestyle.customer.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lifestyle.customer.Data.AccountEnquiryRequest;
-import com.lifestyle.customer.Data.GenerateOtpReq;
-import com.lifestyle.customer.Data.ValidateOtpReq;
-import com.lifestyle.customer.Data.ValidateOtpResp;
+import com.lifestyle.customer.Data.*;
 import com.lifestyle.customer.utility.Response;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,8 +37,14 @@ public class BankCalls {
         return response;
     }
 
-    public Response accountEnquiry(AccountEnquiryRequest enquiryRequest){ //step 2A: Account enquiry
-        return postRequest(bankAccountEnquiryUrl, enquiryRequest, Response.class, "lifestyle customer account service");
+    public AccountEnquiryResponse accountEnquiry(AccountEnquiryRequest enquiryRequest){ //step 2A: Account enquiry
+        Response response = postRequest(bankAccountEnquiryUrl, enquiryRequest, Response.class, "lifestyle account service");
+        assert response != null;
+        return objectMapper.convertValue(response.getData(), AccountEnquiryResponse.class);
+    }
+
+    public Response validateOtp(ValidateOtpRequest request){
+        return postRequest(serviceValidateOtpUrl, request, Response.class, "lifestyle otp service");
     }
 
     public void verifyBvnOrNinWithAcctNo(){ //step 3A: validate bvn with account number

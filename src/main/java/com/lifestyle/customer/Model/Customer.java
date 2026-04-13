@@ -25,6 +25,7 @@ public class Customer {
     private boolean isActive;
     private boolean isFirstLogon;
     private boolean isEmailValidated;
+    private boolean isAccountValidated;
     @Column(name = "creationDate")
     private LocalDateTime creationDate;
 

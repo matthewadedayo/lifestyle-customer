@@ -10,12 +10,15 @@ import com.lifestyle.customer.utility.Response;
 import com.lifestyle.customer.utility.ResponseCodeAndMessage;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.Principal;
 import java.util.Objects;
 
 @Slf4j
@@ -239,6 +242,18 @@ public class Api {
             );
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResp);
         }
+    }
+
+    @PostMapping("/account-validation")
+    public Response accountValidation(@Parameter(hidden = true) Principal principal, @Valid @RequestBody AccountValidationDTO accountValidationDTO) {
+        customerService.accountValidation(accountValidationDTO, principal.getName());
+        return generalService.prepareSuccessResponse("Customer account validation has been initiated successfully");
+    }
+
+    @PostMapping("/otp-account-validation")
+    public Response otpValidationForVendorAccount(@Parameter(hidden = true) Principal principal, @Valid @RequestBody OtpAccountValidationRequest request) {
+        customerService.otpValidationForVendorAccount(principal.getName(), request);
+        return generalService.prepareSuccessResponse("OTP sent to customer");
     }
 
 

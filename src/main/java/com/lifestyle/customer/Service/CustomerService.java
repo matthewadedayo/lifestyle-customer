@@ -1,7 +1,13 @@
 package com.lifestyle.customer.Service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.lifestyle.customer.Data.*;
+import com.lifestyle.customer.Model.Customer;
+import com.lifestyle.customer.Model.CustomerAccount;
+import com.lifestyle.customer.Repository.CustomerAccountRepository;
 import com.lifestyle.customer.Repository.CustomerRepo;
+import com.lifestyle.customer.Repository.CustomerRepository;
+import com.lifestyle.customer.enums.AccountValidationStatus;
 import com.lifestyle.customer.utility.GeneralException;
 import com.lifestyle.customer.utility.GeneralService;
 import com.lifestyle.customer.utility.Response;
@@ -24,6 +30,9 @@ public class CustomerService {
 
     @Autowired
     private GeneralService generalService;
+
+    @Autowired private CustomerAccountRepository customerAccountRepository;
+    @Autowired private CustomerRepository customerRepository;
 
     private final PasswordEncoder bCryptPasswordEncoder;
     private final ModelMapper modelMapper;
@@ -315,6 +324,115 @@ public class CustomerService {
             );
         }
     }
+
+    public void accountValidation(AccountValidationDTO accountValidationDTO, String cusEmail) {
+        Customer customer = customerRepository.findByEmail(cusEmail);
+
+        if(customer == null){
+            throw new GeneralException(ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode, "Customer with " + cusEmail + " not found");
+        }
+
+        if (!customer.isActive()) {
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode, "Customer with " + cusEmail + " is not active");
+        }
+
+        CustomerAccount account = customerAccountRepository.findByAccountNumber(accountValidationDTO.getAccountNumber());
+        if (account != null) {
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode, "Account is already validated");
+        }
+
+        log.info("About to call Account enquiry from bank for acct:  {}", accountValidationDTO.getAccountNumber());
+
+        AccountEnquiryResponse accountResponse =
+                bankCalls.accountEnquiry(new AccountEnquiryRequest(accountValidationDTO.getAccountNumber()));
+
+        if (accountResponse == null || accountResponse.getBvnId() == null) {
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode,
+                    "Response from bank acct enquiry is null");
+        }
+
+        log.info("About to call BVN details from bank for acct:  {}", accountValidationDTO.getAccountNumber());
+
+        if (accountValidationDTO.getBvn().equals(accountResponse.getBvnId())) {
+
+            String vendorBvnRegisteredEmail = accountResponse.getEmail();
+            String vendorPhone = accountResponse.getPhone();
+
+            //TODO: Ensure to pull out immediately issue is resolved
+            vendorBvnRegisteredEmail = accountValidationDTO.getEmail(); vendorPhone = accountValidationDTO.getPhone();
+
+            GenerateOtpReq generateOtpRequest = GenerateOtpReq.builder()
+                    .recipient(vendorBvnRegisteredEmail.concat("|").concat(vendorPhone))
+                    .channel(DeliveryChannel.BOTH)
+                    .purpose(Purpose.CUSTOMER_ACCOUNT_VALIDATION)
+                    .build();
+
+            try {
+                bankCalls.generateOtp(generateOtpRequest);
+
+            }catch (JsonProcessingException e){
+                throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode, "Unable to call the OTP service for OTP");
+            }
+            customerAccountRepository.save(CustomerAccount.builder()
+                    .accountNumber(accountValidationDTO.getAccountNumber())
+                    .accountValidationStatus(AccountValidationStatus.IN_PROGRESS)
+                    .customerId(customer.getCustID())
+                    .build()
+            );
+
+        }
+        else{
+            log.info("Vendor account validation failed for:  {}. BVNs did not match",
+                    accountValidationDTO.getAccountNumber());
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode,"BVNs did not match");
+        }
+    }
+
+    public void otpValidationForVendorAccount(String email, OtpAccountValidationRequest request) {
+        Customer customer = customerRepository.findByEmail(email);
+
+        if(customer == null){
+            throw new GeneralException(ResponseCodeAndMessage.RECORD_NOT_FOUND.responseCode, "Customer with " + email + " not found");
+        }
+
+
+        if (!customer.isActive()) {
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode, "Customer with " + email + " is not active");
+        }
+
+        if (!customer.isEmailValidated()) {
+            throw new GeneralException(ResponseCodeAndMessage.AUTHENTICATION_ERROR.responseCode, "Email has not been validated");
+        }
+
+        CustomerAccount customerAccount = customerAccountRepository.findByVendorId(customer.getCustID());
+        if (customerAccount == null) {
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode, "Customer's account has not been validated");
+        }
+
+        ValidateOtpRequest vr = ValidateOtpRequest.builder()
+                .otp(request.getOtp())
+                .channel(DeliveryChannel.EMAIL)
+                .purpose(Purpose.CUSTOMER_ACCOUNT_VALIDATION)
+                .recipient(email).build();
+
+        Response response = bankCalls.validateOtp(vr);
+        if (response != null && response.getResponseCode() == 200
+                && "OTP validated successful".equalsIgnoreCase((String) response.getData())) {
+            customerAccount.setAccountValidationStatus(AccountValidationStatus.VALIDATED);
+            customerAccountRepository.save(customerAccount);
+
+            //update customer
+            customer.setAccountValidated(true);
+            customerRepository.save(customer);
+
+        } else {
+            customerAccount.setAccountValidationStatus(AccountValidationStatus.FAILED);
+            customerAccountRepository.save(customerAccount);
+            throw new GeneralException(ResponseCodeAndMessage.BAD_REQUEST.responseCode, "Invalid OTP for customer account validation");
+        }
+
+    }
+
 
 }
 
